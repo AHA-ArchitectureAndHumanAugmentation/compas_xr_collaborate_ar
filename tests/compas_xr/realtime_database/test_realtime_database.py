@@ -1,5 +1,7 @@
+import copy
 import json
 import tempfile
+import uuid
 
 import pytest
 
@@ -38,3 +40,52 @@ def test_instances_share_the_app_and_its_session(database):
     other = RealtimeDatabase(database.config_path)
 
     assert database.construct_reference("a").requests is other.construct_reference("b").requests
+
+
+class FakeReference:
+    """Stands in for a pyrebase reference: one value with an ETag, answering like pyrebase does."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def get_etag(self):
+        return {"ETag": self.store["etag"], "value": copy.deepcopy(self.store["value"])}
+
+    def conditional_set(self, data, etag):
+        if etag != self.store["etag"]:
+            return {"ETag": self.store["etag"], "value": copy.deepcopy(self.store["value"])}
+        self.store["value"] = data
+        self.store["etag"] = uuid.uuid4().hex
+        return data
+
+
+@pytest.fixture
+def store(database, monkeypatch):
+    store = {"value": {"cut_a": "open", "cut_b": "open"}, "etag": "first"}
+    monkeypatch.setattr(database, "construct_reference", lambda path: FakeReference(store))
+    return store
+
+
+def someone_else_writes(store, value):
+    store["value"] = value
+    store["etag"] = "changed by someone else"
+
+
+def test_conditional_upload_writes_when_nothing_changed(database, store):
+    value, etag = database.get_data_with_etag("task")
+    value["cut_a"] = "claimed"
+
+    assert database.conditional_upload_data(value, "task", etag) == (True, {"cut_a": "claimed", "cut_b": "open"}, None)
+    assert store["value"]["cut_a"] == "claimed"
+
+
+def test_conditional_upload_reports_a_conflict(database, store):
+    value, etag = database.get_data_with_etag("task")
+    someone_else_writes(store, {"cut_a": "open", "cut_b": "claimed"})
+
+    uploaded, current, current_etag = database.conditional_upload_data({"cut_a": "claimed"}, "task", etag)
+
+    assert not uploaded
+    assert current == {"cut_a": "open", "cut_b": "claimed"}
+    assert current_etag == "changed by someone else"
+    assert store["value"]["cut_a"] == "open"

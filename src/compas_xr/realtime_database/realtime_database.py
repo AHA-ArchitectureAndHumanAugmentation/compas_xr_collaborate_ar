@@ -9,6 +9,9 @@ from compas.data import json_dumps
 
 from compas_xr._path import validate_reference_path
 
+#: Upload this value and Firebase stores the server's current time instead, in milliseconds since 1970.
+SERVER_TIMESTAMP = {".sv": "timestamp"}
+
 
 class RealtimeDatabase:
     """
@@ -323,3 +326,53 @@ class RealtimeDatabase:
         """
         database_reference = self.construct_reference(path)
         self.delete_data_from_reference(database_reference)
+
+    def get_data_with_etag(self, path: str) -> tuple[Any, str]:
+        """
+        Retrieves data and its ETag, a fingerprint of the data's current content.
+
+        Unlike :meth:`get_data`, the data is returned as stored: a dict, a list, a single value, or None if
+        nothing is stored at the path.
+
+        Parameters
+        ----------
+        path
+            The path under which the data is stored.
+
+        Returns
+        -------
+        tuple[Any, str]
+            The data and its ETag.
+
+        """
+        result = self.construct_reference(path).get_etag()
+        return result["value"], result["ETag"]
+
+    def conditional_upload_data(self, data: Any, path: str, etag: str) -> tuple[bool, Any, str]:
+        """
+        Uploads data only if the data at the path still has the given ETag, that is, if no one changed it
+        since it was read with :meth:`get_data_with_etag`.
+
+        Parameters
+        ----------
+        data
+            The data to be uploaded, needs to be JSON serializable. COMPAS objects are converted like in :meth:`upload_data`.
+        path
+            The path under which the data will be stored.
+        etag
+            The ETag returned when the data was read.
+
+        Returns
+        -------
+        tuple[bool, Any, str]
+            ``(True, stored data, None)`` if the data was uploaded. The stored data has server values such as
+            :data:`SERVER_TIMESTAMP` filled in. ``(False, current data, current ETag)`` if someone changed the data
+            first: nothing was uploaded, and the current data and ETag can be used to try again.
+
+        """
+        payload = json.loads(json_dumps(data))
+        result = self.construct_reference(path).conditional_set(payload, etag)
+        # pyrebase returns the stored data on success, and {"ETag": ..., "value": ...} when the ETag did not match.
+        if isinstance(result, dict) and set(result) == {"ETag", "value"}:
+            return False, result["value"], result["ETag"]
+        return True, result, None

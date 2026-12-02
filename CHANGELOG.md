@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Added Stream Realtime Database Methods and Component
 * Added type hints to all public methods and functions
+* Added `RealtimeDatabase.get_data_with_etag`, `conditional_upload_data` and `SERVER_TIMESTAMP`, for changing shared data safely when several clients write at once.
 
 ### Changed
 
