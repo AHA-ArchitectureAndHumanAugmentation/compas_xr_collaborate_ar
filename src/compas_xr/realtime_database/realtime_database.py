@@ -12,10 +12,11 @@ from compas_xr._path import validate_reference_path
 
 class RealtimeDatabase:
     """
-    A RealtimeDatabase is defined by a Firebase configuration path and a shared database reference.
+    A RealtimeDatabase is defined by a Firebase configuration path and a shared Firebase app.
 
     The RealtimeDatabase class is responsible for initializing and managing the connection to a Firebase Realtime Database.
-    It ensures that the database connection is established only once and shared across all instances of the class.
+    It ensures that the Firebase app, and its HTTP session, is created only once and shared across all instances of the class.
+    Each constructed reference is an independent object, so references can be kept and used from several threads.
 
     Parameters
     ----------
@@ -26,13 +27,11 @@ class RealtimeDatabase:
     ----------
     config_path : str
         The path to the Firebase configuration JSON file.
-    database : Database
-        The Database instance representing the connection to the Firebase Realtime Database.
-    _shared_database : Database, class attribute
-        The shared Database instance representing the connection to the Firebase Realtime Database.
+    _shared_app : Firebase, class attribute
+        The shared pyrebase app. Each reference is a new ``Database`` object created from it.
     """
 
-    _shared_database = None
+    _shared_app = None
     _INVALID_KEY_CHARS = set(".#$[]/")
 
     def __init__(self, config_path: str):
@@ -42,11 +41,11 @@ class RealtimeDatabase:
 
     def _ensure_database(self) -> None:
         """
-        Ensures that the database connection is established.
-        If the connection is not yet established, it initializes it.
-        If the connection is already established, it returns the existing connection.
+        Ensures that the Firebase app is initialized.
+        If it is not yet initialized, it initializes it.
+        If it is already initialized, it keeps the existing app.
         """
-        if not RealtimeDatabase._shared_database:
+        if not RealtimeDatabase._shared_app:
             path = self.config_path
 
             if not os.path.exists(path):
@@ -54,10 +53,9 @@ class RealtimeDatabase:
             with open(path) as config_file:
                 config = json.load(config_file)
             # TODO: Database Authorization (Works only with public databases)
-            firebase = pyrebase.initialize_app(config)
-            RealtimeDatabase._shared_database = firebase.database()
+            RealtimeDatabase._shared_app = pyrebase.initialize_app(config)
 
-        if not RealtimeDatabase._shared_database:
+        if not RealtimeDatabase._shared_app:
             raise Exception("Could not initialize database!")
 
     def construct_reference(self, path: str) -> pyrebase.pyrebase.Database:
@@ -82,7 +80,10 @@ class RealtimeDatabase:
         """
         self._ensure_database()
         parts = validate_reference_path(path, invalid_chars=RealtimeDatabase._INVALID_KEY_CHARS)
-        reference = RealtimeDatabase._shared_database
+        # pyrebase's child() appends to a path stored on the Database object itself and returns that same object,
+        # so a shared object would mix the paths of references built one after another, or from different threads.
+        # A new Database per reference keeps each path separate; it shares the app's HTTP session.
+        reference = RealtimeDatabase._shared_app.database()
         for part in parts:
             reference = reference.child(part)
         return reference

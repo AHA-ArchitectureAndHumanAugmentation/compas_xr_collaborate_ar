@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Update Grasshopper components to build as CPython 3.x components
 * Migrated documentation to Mkdocs format
+* Fixed `RealtimeDatabase.construct_reference` returning one shared object, so a second reference changed the first one's path. Each reference is now independent and shares only the Firebase app and its session.
 
 ### Removed
 
