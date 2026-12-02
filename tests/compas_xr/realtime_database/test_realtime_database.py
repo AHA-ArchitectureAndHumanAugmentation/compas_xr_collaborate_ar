@@ -2,6 +2,8 @@ import copy
 import json
 import tempfile
 import uuid
+from collections import OrderedDict
+from types import SimpleNamespace
 
 import pytest
 
@@ -48,6 +50,16 @@ class FakeReference:
     def __init__(self, store):
         self.store = store
 
+    def get(self):
+        value = copy.deepcopy(self.store["value"])
+        # pyrebase returns stored objects as OrderedDicts.
+        return SimpleNamespace(val=lambda: OrderedDict(value) if isinstance(value, dict) else value)
+
+    def set(self, data):
+        self.store["value"] = data
+        self.store["etag"] = uuid.uuid4().hex
+        return data
+
     def get_etag(self):
         return {"ETag": self.store["etag"], "value": copy.deepcopy(self.store["value"])}
 
@@ -69,6 +81,23 @@ def store(database, monkeypatch):
 def someone_else_writes(store, value):
     store["value"] = value
     store["etag"] = "changed by someone else"
+
+
+@pytest.mark.parametrize("stored", [{"cut_a": "open"}, ["closed", "open"], 1764681234000, None])
+def test_get_data_returns_what_is_stored(database, store, stored):
+    # An object comes back as a dict, as before. Anything else used to fail in dict().
+    store["value"] = stored
+
+    data = database.get_data("task")
+
+    assert data == stored
+    assert type(data) is type(stored)
+
+
+def test_upload_data_returns_what_was_stored(database, store):
+    # Firebase replies with the stored data, with server values such as SERVER_TIMESTAMP filled in.
+    assert database.upload_data({"cut_a": "claimed"}, "task") == {"cut_a": "claimed"}
+    assert store["value"] == {"cut_a": "claimed"}
 
 
 def test_conditional_upload_writes_when_nothing_changed(database, store):

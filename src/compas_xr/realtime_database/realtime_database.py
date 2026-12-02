@@ -104,7 +104,7 @@ class RealtimeDatabase:
         self._ensure_database()
         database_reference.remove()
 
-    def get_data_from_reference(self, database_reference: pyrebase.pyrebase.Database) -> dict:
+    def get_data_from_reference(self, database_reference: pyrebase.pyrebase.Database) -> Any:
         """
         Method for retrieving data from a constructed database reference.
 
@@ -115,15 +115,17 @@ class RealtimeDatabase:
 
         Returns
         -------
-        dict
-            The retrieved data as a dictionary.
+        Any
+            The retrieved data: a dict if an object is stored, otherwise the value as stored (a list, a single
+            value, or None if nothing is stored).
 
         """
         self._ensure_database()
-        database_directory = database_reference.get()
-        data = database_directory.val()
-        data_dict = dict(data)
-        return data_dict
+        data = database_reference.get().val()
+        # pyrebase returns objects as OrderedDicts. Only those become dicts: dict() fails on anything else.
+        if isinstance(data, dict):
+            return dict(data)
+        return data
 
     @staticmethod
     def normalize_stream_message(message: Any) -> dict:
@@ -229,7 +231,7 @@ class RealtimeDatabase:
         self._active_streams.clear()
         return count
 
-    def upload_data_to_reference(self, data: Any, database_reference: pyrebase.pyrebase.Database) -> None:
+    def upload_data_to_reference(self, data: Any, database_reference: pyrebase.pyrebase.Database) -> Any:
         """
         Method for uploading data to a constructed database reference.
 
@@ -242,15 +244,16 @@ class RealtimeDatabase:
 
         Returns
         -------
-        None
+        Any
+            The data as stored, with server values such as :data:`SERVER_TIMESTAMP` filled in.
         """
         self._ensure_database()
         # Convert COMPAS/complex objects into plain JSON-compatible Python structures.
         # Firebase set() expects dict/list/str/int/float/bool/None payloads.
         json_string = json_dumps(data)
-        database_reference.set(json.loads(json_string))
+        return database_reference.set(json.loads(json_string))
 
-    def upload_data(self, data: Any, path: str) -> None:
+    def upload_data(self, data: Any, path: str) -> Any:
         """
         Uploads data to the Firebase Realtime Database at the specified path.
 
@@ -263,11 +266,12 @@ class RealtimeDatabase:
 
         Returns
         -------
-        None
+        Any
+            The data as stored, with server values such as :data:`SERVER_TIMESTAMP` filled in.
 
         """
         database_reference = self.construct_reference(path)
-        self.upload_data_to_reference(data, database_reference)
+        return self.upload_data_to_reference(data, database_reference)
 
     def upload_data_from_file(self, path_local: str, path: str) -> None:
         """
@@ -292,7 +296,7 @@ class RealtimeDatabase:
         database_reference = self.construct_reference(path)
         self.upload_data_to_reference(data, database_reference)
 
-    def get_data(self, path: str) -> dict:
+    def get_data(self, path: str) -> Any:
         """
         Retrieves data from the Firebase Realtime Database at the specified path.
 
@@ -303,8 +307,9 @@ class RealtimeDatabase:
 
         Returns
         -------
-        dict
-            The retrieved data in dictionary format.
+        Any
+            The retrieved data: a dict if an object is stored, otherwise the value as stored (a list, a single
+            value, or None if nothing is stored).
 
         """
         database_reference = self.construct_reference(path)
@@ -330,9 +335,6 @@ class RealtimeDatabase:
     def get_data_with_etag(self, path: str) -> tuple[Any, str]:
         """
         Retrieves data and its ETag, a fingerprint of the data's current content.
-
-        Unlike :meth:`get_data`, the data is returned as stored: a dict, a list, a single value, or None if
-        nothing is stored at the path.
 
         Parameters
         ----------
