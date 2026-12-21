@@ -118,6 +118,38 @@ class Storage:
         deserialized_data = json_loads(data)
         return deserialized_data
 
+    def list_files(self, path: str) -> list[str]:
+        """
+        Lists the files in a folder of the Firebase Storage. Files in its subfolders are not listed.
+
+        Parameters
+        ----------
+        path
+            The folder, e.g. "global/users".
+
+        Returns
+        -------
+        list[str]
+            Each file's whole path, e.g. "global/users/<guid>.json", sorted. Empty if the folder has no files.
+
+        """
+        self._ensure_storage()
+        prefix = "/".join(validate_reference_path(path)) + "/"
+        # pyrebase's own list_files needs an admin key. Firebase's list request works with the Storage's rules.
+        url = Storage._shared_storage.storage_bucket + "/o"
+        names, page = [], None
+        while True:
+            parameters = {"prefix": prefix, "delimiter": "/"}
+            if page:
+                parameters["pageToken"] = page
+            response = Storage._shared_storage.requests.get(url, params=parameters)
+            response.raise_for_status()
+            result = response.json()
+            names.extend(item["name"] for item in result.get("items", []))
+            page = result.get("nextPageToken")  # a long list comes in pages
+            if not page:
+                return sorted(names)
+
     def upload_bytes_to_reference_from_local_file(self, file_path: str, storage_reference: pyrebase.pyrebase.Storage) -> None:
         """
         Uploads data from bytes to the specified storage reference from a local file.
