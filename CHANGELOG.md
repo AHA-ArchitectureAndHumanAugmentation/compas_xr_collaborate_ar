@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Migrated documentation to Mkdocs format
 * Fixed `RealtimeDatabase.construct_reference` returning one shared object, so a second reference changed the first one's path. Each reference is now independent and shares only the Firebase app and its session.
 * `RealtimeDatabase.get_data` returns what is stored: a dict for an object, as before, and otherwise the value itself or None, where it used to fail. `upload_data` returns the stored data, with server values filled in.
+* `compas_timber` is now an optional dependency, installed with `compas_xr[timber]`. Only `compas_xr.project` needs it.
 
 ### Removed
 

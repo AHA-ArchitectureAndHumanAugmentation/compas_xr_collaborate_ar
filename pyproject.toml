@@ -48,7 +48,7 @@ zip-safe = false
 [tool.setuptools.dynamic]
 version = { attr = "compas_xr.__version__" }
 dependencies = { file = "requirements.txt" }
-optional-dependencies = { dev = { file = "requirements-dev.txt" } }
+optional-dependencies = { dev = { file = "requirements-dev.txt" }, timber = { file = "requirements-timber.txt" } }
 
 [tool.setuptools.packages.find]
 where = ["src"]
