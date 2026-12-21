@@ -1,3 +1,5 @@
+import json
+import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -25,9 +27,32 @@ class FakeRequests:
 def requests():
     names = ["global/users/c.json", "global/users/a.json", "global/users/b.json", "global/users/old/d.json", "global/tools/t.json"]
     fake = FakeRequests(names)
-    Storage._shared_storage = SimpleNamespace(storage_bucket="https://firebasestorage.googleapis.com/v0/b/x123", requests=fake)
+    bucket = SimpleNamespace(storage_bucket="https://firebasestorage.googleapis.com/v0/b/x123", requests=fake)
+    Storage._shared_app = SimpleNamespace(storage=lambda: bucket)
     yield fake
-    Storage._shared_storage = None
+    Storage._shared_app = None
+
+
+@pytest.fixture
+def storage():
+    config_path = tempfile.mktemp(suffix=".json", prefix="config_compas_xr")
+    with open(config_path, "w+") as config_file:
+        json.dump({"apiKey": "x123x123", "authDomain": "x123.firebaseapp.com", "databaseURL": "https://x123.firebaseio.com", "storageBucket": "x123.appspot.com"}, config_file)
+    # The Firebase app is shared between instances, so start each test from this config.
+    Storage._shared_app = None
+    yield Storage(config_path)
+    Storage._shared_app = None
+
+
+def test_references_keep_their_own_paths(storage):
+    # pyrebase's child() changes the object it is called on. With one shared object, building a second
+    # reference before using the first one turned the first path into "users/a.json/tools/b.json".
+    first = storage.construct_reference("users/a.json")
+    second = storage.construct_reference("tools/b.json")
+
+    assert first is not second
+    assert (first.path, second.path) == ("users/a.json", "tools/b.json")
+    assert first.requests is second.requests
 
 
 def test_list_files_gives_every_page_but_not_the_subfolders(requests):

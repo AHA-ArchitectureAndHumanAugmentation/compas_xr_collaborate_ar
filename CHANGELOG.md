@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Update Grasshopper components to build as CPython 3.x components
 * Migrated documentation to Mkdocs format
 * Fixed `RealtimeDatabase.construct_reference` returning one shared object, so a second reference changed the first one's path. Each reference is now independent and shares only the Firebase app and its session.
+* Fixed the same in `Storage.construct_reference`: each Storage reference is now independent, so files can be read from several threads at once.
 * `RealtimeDatabase.get_data` returns what is stored: a dict for an object, as before, and otherwise the value itself or None, where it used to fail. `upload_data` returns the stored data, with server values filled in.
 * `compas_timber` is now an optional dependency, installed with `compas_xr[timber]`. Only `compas_xr.project` needs it.
 * `compas_xr.project` works with `compas_timber` 3 and takes a COMPAS `Model` or `TimberModel` instead of an `Assembly` or `TimberAssembly`. Elements and joints are stored by GUID, so the current COMPAS XR Unity app can't read projects uploaded with this version.

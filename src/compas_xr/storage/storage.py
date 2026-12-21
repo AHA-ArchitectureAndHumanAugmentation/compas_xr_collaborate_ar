@@ -19,10 +19,10 @@ except ImportError:
 
 class Storage:
     """
-    A Storage is defined by a Firebase configuration path and a shared storage reference.
+    A Storage is defined by a Firebase configuration path and a shared Firebase app.
 
     The Storage class is responsible for initializing and managing the connection to a Firebase Storage.
-    It ensures that the storage connection is established only once and shared across all instances of the class.
+    It ensures that the app is initialized only once and shared across all instances of the class.
 
     Parameters
     ----------
@@ -33,9 +33,11 @@ class Storage:
     ----------
     config_path : str
         The path to the Firebase configuration JSON file.
+    _shared_app : Firebase, class attribute
+        The shared pyrebase app. Each reference is a new pyrebase ``Storage`` object created from it.
     """
 
-    _shared_storage = None
+    _shared_app = None
 
     def __init__(self, config_path: str):
         self.config_path = config_path
@@ -47,17 +49,16 @@ class Storage:
         If the connection is not yet established, it initializes it.
         If the connection is already established, it returns the existing connection.
         """
-        if not Storage._shared_storage:
+        if not Storage._shared_app:
             path = self.config_path
             if not os.path.exists(path):
                 raise Exception("Path Does Not Exist: {}".format(path))
             with open(path) as config_file:
                 config = json.load(config_file)
             # TODO: Authorization for storage security (Works for now for us because our Storage is public)
-            firebase = pyrebase.initialize_app(config)
-            Storage._shared_storage = firebase.storage()
+            Storage._shared_app = pyrebase.initialize_app(config)
 
-        if not Storage._shared_storage:
+        if not Storage._shared_app:
             raise Exception("Could not initialize storage!")
 
     def _get_file_from_remote(self, url: str) -> str:
@@ -93,7 +94,10 @@ class Storage:
         """
         self._ensure_storage()
         parts = validate_reference_path(path)
-        storage_reference = Storage._shared_storage
+        # pyrebase's child() appends to a path stored on the Storage object itself and returns that same object, so a
+        # shared object would mix the paths of references built one after another, or from different threads.
+        # A new Storage per reference keeps each path separate; it shares the app's HTTP session.
+        storage_reference = Storage._shared_app.storage()
         for part in parts:
             storage_reference = storage_reference.child(part)
         return storage_reference
@@ -136,13 +140,14 @@ class Storage:
         self._ensure_storage()
         prefix = "/".join(validate_reference_path(path)) + "/"
         # pyrebase's own list_files needs an admin key. Firebase's list request works with the Storage's rules.
-        url = Storage._shared_storage.storage_bucket + "/o"
+        storage = Storage._shared_app.storage()
+        url = storage.storage_bucket + "/o"
         names, page = [], None
         while True:
             parameters = {"prefix": prefix, "delimiter": "/"}
             if page:
                 parameters["pageToken"] = page
-            response = Storage._shared_storage.requests.get(url, params=parameters)
+            response = storage.requests.get(url, params=parameters)
             response.raise_for_status()
             result = response.json()
             names.extend(item["name"] for item in result.get("items", []))
