@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Changed the two `BuildingPlanExtensions` functions to one `create_buildingplan_from_model`.
 * Changed `ProjectManager.get_assembly_from_storage` to `get_model_from_storage`. `visualize_project_state` covers all models and returns the elements.
 * `ProjectManager.upload_compas_object_to_storage` no longer writes pretty JSON by default, because that sorts the elements of a model by GUID.
+* Fixed streams reading a big message very slowly: pyrebase searched the whole message for its end after every character. Opening a stream on a 53 KB project now takes 0.3 s instead of 8 s.
 
 ### Removed
 

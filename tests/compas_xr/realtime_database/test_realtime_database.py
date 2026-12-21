@@ -118,3 +118,22 @@ def test_conditional_upload_reports_a_conflict(database, store):
     assert current == {"cut_a": "open", "cut_b": "claimed"}
     assert current_etag == "changed by someone else"
     assert store["value"]["cut_a"] == "open"
+
+
+def test_a_stream_reads_a_big_message_quickly():
+    import time
+
+    from pyrebase.pyre_sseclient import SSEClient
+
+    import compas_xr.realtime_database  # noqa: F401  speeds up pyrebase's stream client
+
+    data = {"path": "/", "data": {"name": "x" * 300_000}}
+    sent = f"event: put\ndata: {json.dumps(data)}\n\nevent: keep-alive\ndata: null\n\n"
+    client = SSEClient.__new__(SSEClient)  # without connecting
+    client.buf, client.resp_iterator, client.retry, client.last_id = "", iter(sent), 3000, None
+
+    start = time.perf_counter()
+    message = next(client)
+    assert time.perf_counter() - start < 2  # minutes before
+    assert (message.event, json.loads(message.data)) == ("put", data)
+    assert next(client) is None  # a keep-alive, without data

@@ -5,9 +5,20 @@ from typing import Any
 from typing import Callable
 
 import pyrebase
+import pyrebase.pyre_sseclient
 from compas.data import json_dumps
 
 from compas_xr._path import validate_reference_path
+
+
+# pyrebase reads a stream one character at a time, and after each one searches the whole message so far for its end.
+# A message of a few hundred KB, like the whole data a stream sends first, then takes many seconds. A message can only
+# end at its newest character, so we only look at the end.
+def _event_complete(self):
+    return pyrebase.pyre_sseclient.end_of_field.search(self.buf[-4:]) is not None
+
+
+pyrebase.pyre_sseclient.SSEClient._event_complete = _event_complete
 
 #: Upload this value and Firebase stores the server's current time instead, in milliseconds since 1970.
 SERVER_TIMESTAMP = {".sv": "timestamp"}
