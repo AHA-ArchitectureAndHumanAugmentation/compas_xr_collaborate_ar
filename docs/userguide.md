@@ -10,9 +10,9 @@ create your own models.
 
 For utilizing the COMPAS XR package for your project, follow these 7 steps:
 
-1. [Assembly Definition](#step-1-assembly-definition): Dependent on the assembly in which you would like to visualize
+1. [Model Definition](#step-1-model-definition): Dependent on the model in which you would like to visualize
 2. [Database Initialization](#step-2-database-initialization): Creating and connecting a cloud-based database at Firebase
-3. [Data Creation](#step-3-data-creation): Types and requirements for various assembly types + Creation of Building Plan and Localization with Frame Positions
+3. [Data Creation](#step-3-data-creation): Types and requirements for various model types + Creation of Building Plan and Localization with Frame Positions
 4. [Uploading and Visualizing Data](#step-4-uploading-and-visualizing-data): Uploading Data to Firebase and Visualization in Rhino
 5. [Define Robotic Assembly Strategy](#step-5-define-robotic-assembly-strategy): Toy problem example & Robot Loading (GH & Unity)
 6. [Release Procedures](#step-6-release-procedures): Release .apk for Android devices or ios release procedures (include individual phone builds & Testflight or just a link to how to release to testflight)
@@ -20,59 +20,44 @@ For utilizing the COMPAS XR package for your project, follow these 7 steps:
 
 ![Workflow](_images/workflow.png)
 
-## Step 1: Assembly Definition
+## Step 1: Model Definition
 
-This section provides a quick overview of assemblies. In COMPAS, an assembly is a fundamental data structure used to
-represent a collection of geometric parts or elements within computational design and engineering workflows. An assembly
-provides a structured way to organize, manage, and interact with these parts as a cohesive unit.
+This section provides a quick overview of models. In COMPAS, a model is a data structure used to represent a collection
+of elements, and the interactions between them, within computational design and engineering workflows.
 
-This section will only provide specific information about assemblies for COMPAS XR. For a more detailed instruction and
-implementation strategy for COMPAS Assemblies please refer to the documentation for COMPAS Assemblies
-found [here](https://compas.dev/compas/latest/api/generated/compas.datastructures.Assembly.html).
+**NOTE:** The current COMPAS XR Unity app and the example files still use COMPAS Assemblies. They can't read projects
+that are uploaded with the functions described here.
 
-### COMPAS XR Assembly Information
+### COMPAS XR Model Information
 
-Here are some key aspects of constructing assemblies in COMPAS for COMPAS XR Visualization. Additionally, the definition
-should come from each user depending on the assembly in which they would like to visualize and construct.
+The `compas_xr.project` module works with any COMPAS model: a `Model` from `compas_model`, or a `TimberModel` from
+`compas_timber`. It needs `compas_timber` 3, which also installs `compas_model`:
 
-Only Assemblies of the Geometry types listed below are acceptable for visualization and assembly:
-
-```python
-# COMPAS Geometries that can be used to create assemblies
-compas.geometry.Box
-compas.geometry.Cylinder
-
-# COMPAS Assemblies that Require .obj export for COMPAS XR Visualization
-compas_timber.assembly.TimberAssemblies
-compas.datastructures.Mesh
+```bash
+uv pip install "compas_xr[timber]"
 ```
 
-Only assemblies constructed with the processes below allow visualization in COMPAS XR Unity App:
-
 ```python
-# Import the Assembly, Part, and Mesh classes from the compas.datastructures
-from compas.datastructures import Assembly, Part, Mesh
+# Import the model and the element classes
+from compas.geometry import Frame, Transformation
+from compas_model.elements import BeamElement
+from compas_model.models import Model
+from compas_timber.elements import Beam
+from compas_timber.model import TimberModel
 
-# Import the Box and Cylinder classes from the compas.geometry module
-from compas.geometry import Box, Cylinder
+# A COMPAS Model
+model = Model()
+model.add_element(BeamElement(width=0.1, depth=0.2, length=3.0, transformation=Transformation.from_frame(frame)))
 
-# For Geometry Assemblies acceptable add part methods
-box_assembly.add_part (box)
-box_assembly.add_part(box, frame=frame)
-cylinder_assembly.add_part(cylinder)
-cylinder_assembly.add_part(cylinder, frame=frame)
-
-# For Custom Meshes, meshes must be added as type Part
-part = Part(frame= frame, shape = mesh)
-part_assembly.add_part(part)
-
-# For all Box, Cylinder, or Mesh Assemblies made of class type Part
-part = Part(name=..., frame=..., shape= GEO)
-part = Part(frame=..., shape = GEO)
-part_assembly.add_part(part)
+# A TimberModel
+timber_model = TimberModel()
+timber_model.add_element(Beam(frame, length=3.0, width=0.06, height=0.1))
 ```
 
-**NOTE:** COMPAS XR Unity is only designed to work with Assemblies that are defined in Meters. If the assembly is
+Every element has a GUID. COMPAS XR uses it to identify the element in the building plan, in the database and in the
+name of its `.obj` file. Groups are left out, because they have no geometry of their own.
+
+**NOTE:** COMPAS XR Unity is only designed to work with models that are defined in Meters. If the model is
 defined in any other Unit, it will result in incorrectly scaled visualization on the application side.
 
 ## Step 2: Database Initialization
@@ -190,8 +175,8 @@ as a `.json` file type.
 
 ### Generate Building Plan
 
-COMPAS XR utilizes the and requires data structures of both COMPAS Assembly and BuildingPlan. The primary difference
-in implementation and utilization of both data structures is as follows. The Assembly serves as a data representation
+COMPAS XR requires the data structures of both a COMPAS model and a BuildingPlan. The primary difference
+in implementation and utilization of both data structures is as follows. The model serves as a data representation
 of a collection of geometric objects in space. While the BuildingPlan sequentially reconstructs the building process
 as a list of Steps or actions needed to complete assembly.
 
@@ -199,9 +184,9 @@ as a list of Steps or actions needed to complete assembly.
 
 Building Plan data contains the order of steps for assembly with additional information for each step, such as:
 **actor, geometry (type), priority, and is_built.** The simplest method for building plan creation is to create the
-building plan directly from an assembly sequence provided through the COMPAS XR library and is demonstrated in the
-example below. However the **Building Plan** and **COMPAS XR Unity** provide flexibility to create building steps from assembly
-parts in any sequence order as long as all steps have the complete information as seen above.
+building plan directly from a model with the COMPAS XR library and is demonstrated in the
+example below. However the **Building Plan** and **COMPAS XR Unity** provide flexibility to create building steps from the
+elements in any sequence order as long as all steps have the complete information as seen above.
 
 ```python
 # Import the BuildingPlanExtensions class from the compas_xr.project module
@@ -210,34 +195,37 @@ from compas_xr.project import BuildingPlanExtensions
 # Initialize an instance of the BuildingPlanExtensions class
 bpe = BuildingPlanExtensions()
 
-# Generate a building plan based on an assembly sequence
-building_plan = bpe.create_buildingplan_from_assembly_sequence(assembly, data_type, robot_keys, priority_lists)
+# Generate a building plan with one step for each element
+building_plan = bpe.create_buildingplan_from_model(model, data_type, robot_guids, priority_guids_lists, sequenced_guids)
 ```
 
-**NOTE:** While this will generate a usable BuildingPlan, the sequence will be a direct result of the order of assembly
-will be dictated by the order in which parts were added to the assembly. Additionally, robot_keys & priority_lists inputs
-are optional inputs that are assembly specific. If they are not input directly by the user, by default each steps actor
-will be assigned HUMAN and priority will be assigned 0.
+**NOTE:** By default, the sequence is the order in which the elements were added to the model. The robot_guids,
+priority_guids_lists & sequenced_guids inputs are optional. If they are not input directly by the user, by default each
+steps actor will be assigned HUMAN and priority will be assigned 0.
 
-**assembly:** compas.datastructures.Assembly or compas_timber.assembly.TimberAssembly
+**model:** compas_model.models.Model or compas_timber.model.TimberModel
 
-- The assembly a user would like to create a building plan from.
+- The model a user would like to create a building plan from.
 
-**data_type:** int (The type of geometry from the input assembly)
+**data_type:** int (The type of geometry from the input model)
 
-- 0 == Cylinder (Assembly made of cylinders)
-- 1 == Box (Assembly made of Boxes)
-- 2 == ObjFile (Used for TimberAssemblies && Mesh)
+- 0 == Cylinder (Elements are cylinders)
+- 1 == Box (Elements are Boxes)
+- 2 == ObjFile (Used for all elements that are exported as .obj files)
 
-**robot_keys:** list of str
+**robot_guids:** list of str
 
-- A list of assembly keys that are intended to be constructed by the robot.
+- A list of element GUIDs that are intended to be constructed by the robot.
 
-**priority_lists:** list of list of str
+**priority_guids_lists:** list of list of str
 
 - Priority lists are used to represent parallel tasks.
-- The overall list represents the order in which parts need to be assembled.
-- The internal lists reprepresent parts that can be built in parallel within the overall list
+- The overall list represents the order in which elements need to be assembled.
+- The internal lists represent elements that can be built in parallel within the overall list
+
+**sequenced_guids:** list of str
+
+- A list of element GUIDs in the order in which they should be built. Elements that are not in the list get no step.
 
 **Assembly Data Structure Example Diagram**
 
@@ -311,36 +299,35 @@ Firebase storage if instructed by the Application Settings data.
 
 **Project Specific Information:** All information used to describe one project to the unity application.
 
-**Rhino Only Written Information:** QRFrames, assembly, joints, & parts
+**Rhino Only Written Information:** QRFrames, elements, & joints (TimberModel only)
 **Application only Written Information:** UserCurrentStep
 **Written by Application & Rhino:** building_plan
 
 ![Firebase Data Management](_images/Firebase_Data_Management.png)
 
-### Step 4.1: Upload to the Firebase Storage (Assembly Dependent)
+### Step 4.1: Upload to the Firebase Storage (Model Dependent)
 
-If you are using COMPAS Timber Assemblies or COMPAS Assemblies made of meshes you are required to export and upload meshes
+If the application should show the actual geometry of the elements, you are required to export and upload meshes
 to FirebaseStorage as .obj files. This can be handled directly through the COMPAS XR python library, and can be handled at
 any point priority to visualization on the application side.
 
 ```python
-# Import the AssemblyExtensions class from the compas_xr.project module
-from compas_xr.project import AssemblyExtensions
+# Import the ModelExtensions class from the compas_xr.project module
+from compas_xr.project import ModelExtensions
 
-# Initialize an instance of the AssemblyExtensions class
-ae = AssemblyExtensions()
+# Initialize an instance of the ModelExtensions class
+me = ModelExtensions()
 
-# Export mesh objects from assembly as .obj files
-ae.export_mesh_assembly_objs(assembly, folder_path, new_folder_name, False)
-
-# Export Beam objects from TimberAssembly as .obj files
-ae.export_timberassembly_objs(timber_assembly, folder_path, new_folder_name, False)
+# Export the elements of any model as <guid>.obj files
+me.export_model_objs(model, folder_path, new_folder_name, False)
 ```
+
+**NOTE:** The geometry of a TimberModel is made of Breps, so this needs to run in Rhino.
 
 ### Step 4.2: Upload Project Data to the Realtime Database
 
 As previously mentioned, project information stored under a specific firebase project name that comes directly from rhino
-upload information consists of QRFrames, Assembly, BuildingPlan, Joints, & Parts. Additionally the library allows
+upload information consists of QRFrames, Elements, BuildingPlan, & Joints. Additionally the library allows
 functionality of uploading all required COMPAS class objects.
 
 ```python
@@ -351,7 +338,11 @@ from compas_xr.project import ProjectManager
 pm = ProjectManager(config_filepath)
 
 # Call upload project data method
-pm.upload_project_data_from_compas(project_name, assembly, building_plan, qr_frames)
+pm.upload_project_data_from_compas(project_name, model, building_plan, qr_frames)
+
+# Optional: store the whole model in the Firebase Storage, and get it back
+pm.upload_compas_object_to_storage(model, "model.json")
+model = pm.get_model_from_storage("model.json")
 ```
 
 **NOTE:** It is key to clear naming conventions for the project name, as it is used to define the information that the
@@ -385,12 +376,12 @@ Example File Component:
 
 **storage_folder:** str (ONLY FOR .obj files)
 - The name of the storage folder which the project specific .obj files are stored
-- **NOTE:** This is only used for assembly types of TimberAssembly & Mesh (WIP)
+- **NOTE:** This is only used for models that are exported as .obj files (WIP)
 - **NOTE:** If no input: default == "None"
 
 **z_to_y_remap:** bool
 - If remap is applied to the objects on export or not.
-- **NOTE:** Only required for .obj files (TimberAssemblies & Mesh)
+- **NOTE:** Only required for .obj files
 - **NOTE:** default == False
 
 ### Step 4.4: Uploading QR-Frames Data During Assembly Process (Only as needed)
@@ -414,7 +405,7 @@ pm.upload_qr_frames_to_project(project_name, qr_frames)
 ### Step 4.5: Reading and Visualizing Firebase Realtime Database Information on CAD (As needed)
 
 When needed, the Project Data can be read from the Realtime Database and visualized in Grasshopper.
-With a Custom-Preview Component, the output generated can be colored and displayed in Rhino.
+With a Custom-Preview Component, the geometry of the elements can be colored and displayed in Rhino.
 Outputs: last_built_index, step_locations, built_human, unbuilt_human, built_robot, unbuilt_robot.
 
 ![Built Human Robot](_images/Built_Human_Robot.png)
@@ -425,16 +416,16 @@ Outputs: last_built_index, step_locations, built_human, unbuilt_human, built_rob
 **step_locations:** list of compas.Geometry.Frame
 - The location information in which the step is stored under.
 
-**built_human:** list of compas.Geometry
-- A list of elements in the current project data that have already been built by humans.
+**built_human:** list of compas_model.elements.Element
+- A list of elements in the current project data that have already been built by humans. Use `modelgeometry` for their geometry.
 
-**unbuilt_human:** list of compas.Geometry
+**unbuilt_human:** list of compas_model.elements.Element
 - A list of elements in the current project data that have not been built by humans.
 
-**built_robot:** list of compas.Geometry
+**built_robot:** list of compas_model.elements.Element
 - A list of elements in the current project data that have already been built by the robot.
 
-**unbuilt_robot:** list of compas.Geometry
+**unbuilt_robot:** list of compas_model.elements.Element
 - A list of elements in the current project data that have not been built by the robot yet.
 
 ```python
@@ -445,7 +436,7 @@ from compas_xr.project import ProjectManager
 pm = ProjectManager(config_filepath)
 
 # Call Method from Project Manager Class to Return Firebase Current State
-last_built_index, step_locations, built_human, unbuilt_human, built_robot, unbuilt_robot = pm.visualize_project_state(assembly, project_name)
+last_built_index, step_locations, built_human, unbuilt_human, built_robot, unbuilt_robot = pm.visualize_project_state(model, project_name)
 ```
 
 **NOTE:** This component is not event based, and will need to be triggered to be updated with project information.

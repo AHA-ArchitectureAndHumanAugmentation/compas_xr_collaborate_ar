@@ -7,7 +7,7 @@ dependencies:
   - python=3.11
   - pip
   - compas=2.*
-  - compas_timber=0.7.*
+  - compas_timber=3.*
   - compas_eve=1.*
   - pip:
     - pyrebase4>4.7.1

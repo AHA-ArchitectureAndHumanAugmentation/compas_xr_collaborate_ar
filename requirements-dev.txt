@@ -2,7 +2,7 @@ attrs >=17.4
 black >=22.12.0
 bump-my-version
 compas_invocations2[mkdocs]>1
-compas_timber ~=0.7.0
+compas_timber >=3,<4
 invoke >=0.14
 pytest
 pythonnet

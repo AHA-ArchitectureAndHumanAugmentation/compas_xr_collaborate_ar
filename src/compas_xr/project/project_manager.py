@@ -1,15 +1,13 @@
 import os
 from typing import Any
-from typing import Union
 
-from compas.datastructures import Assembly
-from compas.geometry import Box
 from compas.geometry import Frame
-from compas_timber.assembly import TimberAssembly
+from compas_model.elements import Element
+from compas_model.models import Model
+from compas_timber.model import TimberModel
 from compas_timber.planning import BuildingPlan
-from compas_timber.planning import Step
 
-from compas_xr.project.assembly_extensions import AssemblyExtensions
+from compas_xr.project.model_extensions import ModelExtensions
 from compas_xr.realtime_database import RealtimeDatabase
 from compas_xr.storage import Storage
 
@@ -56,39 +54,34 @@ class ProjectManager:
 
     def create_project_data_from_compas(
         self,
-        assembly: Union[TimberAssembly, Assembly],
+        model: Model,
         building_plan: BuildingPlan,
         qr_frames_list: list[Frame],
     ) -> dict:
         """
         Formats data structure from COMPAS Class Objects.
 
+        The elements are stored by GUID, and so are the joints of a TimberModel. The model as a whole is not included:
+        the RealtimeDatabase drops empty values, so upload it with `upload_compas_object_to_storage`.
+
         Parameters
         ----------
-        assembly
-            The assembly in which data will be extracted from.
+        model
+            The model in which data will be extracted from. Any COMPAS model, so also a TimberModel.
         building_plan
             The BuildingPlan in which data will be extracted from.
         qr_frames_list
             List of frames at specific locations for application localization data.
 
         """
-        qr_assembly = AssemblyExtensions().create_qr_assembly(qr_frames_list)
-        if isinstance(assembly, TimberAssembly):
-            data = {
-                "QRFrames": qr_assembly.__data__,
-                "assembly": assembly.__data__,
-                "beams": {beam.key: beam for beam in assembly.beams},
-                "joints": {joint.key: joint for joint in assembly.joints},
-                "building_plan": building_plan,
-            }
-        else:
-            data = {
-                "QRFrames": qr_assembly.__data__,
-                "assembly": assembly.__data__,
-                "parts": {part.key: part for part in assembly.parts()},
-                "building_plan": building_plan,
-            }
+        extensions = ModelExtensions()
+        data = {
+            "QRFrames": extensions.create_qr_assembly(qr_frames_list).__data__,
+            "elements": extensions.get_elements(model),
+            "building_plan": building_plan,
+        }
+        if isinstance(model, TimberModel):
+            data["joints"] = {str(joint.guid): joint for joint in model.joints}
         return data
 
     def upload_data_to_project(self, data: Any, project_name: str, data_name: str) -> None:
@@ -110,7 +103,7 @@ class ProjectManager:
     def upload_project_data_from_compas(
         self,
         project_name: str,
-        assembly: Union[TimberAssembly, Assembly],
+        model: Model,
         building_plan: BuildingPlan,
         qr_frames_list: list[Frame],
     ) -> None:
@@ -121,14 +114,14 @@ class ProjectManager:
         ----------
         project_name
             The name of the project under which the data will be stored.
-        assembly
-            The assembly in which data will be extracted from.
+        model
+            The model in which data will be extracted from. Any COMPAS model, so also a TimberModel.
         building_plan
             The BuildingPlan in which data will be extracted from.
         qr_frames_list
             List of frames at specific locations for application localization data.
         """
-        data = self.create_project_data_from_compas(assembly, building_plan, qr_frames_list)
+        data = self.create_project_data_from_compas(model, building_plan, qr_frames_list)
         self.database.upload_data(data, project_name)
 
     def upload_qr_frames_to_project(self, project_name: str, qr_frames_list: list[Frame]) -> None:
@@ -142,7 +135,7 @@ class ProjectManager:
         qr_frames_list : list[Frame]
             List of frames at specific locations for application localization data.
         """
-        qr_assembly = AssemblyExtensions().create_qr_assembly(qr_frames_list)
+        qr_assembly = ModelExtensions().create_qr_assembly(qr_frames_list)
         data = qr_assembly.__data__
         path = "{}/{}".format(project_name, "QRFrames")
         self.database.upload_data(data, path)
@@ -198,9 +191,9 @@ class ProjectManager:
         """
         return self.database.get_data(project_name)
 
-    def upload_compas_object_to_storage(self, compas_object: Any, cloud_file_name: str, pretty: bool = True) -> None:
+    def upload_compas_object_to_storage(self, compas_object: Any, cloud_file_name: str, pretty: bool = False) -> None:
         """
-        Uploads an assembly to the Firebase Storage.
+        Uploads a COMPAS object, such as a model, to the Firebase Storage.
 
         Parameters
         ----------
@@ -208,13 +201,15 @@ class ProjectManager:
             Any compas class instance that is serializable.
         cloud_file_name
             The name of the cloud file. Saved in JSON format, and needs to have a .json extension.
+        pretty
+            A boolean that determines if the JSON is indented. This also sorts the keys, so the elements of a model lose their order.
 
         """
         self.storage.upload_data(compas_object, cloud_file_name, pretty=pretty)
 
-    def get_assembly_from_storage(self, cloud_file_name: str) -> Union[TimberAssembly, Assembly]:
+    def get_model_from_storage(self, cloud_file_name: str) -> Model:
         """
-        Retrieves an assembly from the Firebase Storage.
+        Retrieves a model from the Firebase Storage.
 
         Parameters
         ----------
@@ -223,8 +218,8 @@ class ProjectManager:
 
         Returns
         -------
-        Union[TimberAssembly, Assembly]
-            The assembly retrieved from the storage.
+        Model
+            The model retrieved from the storage, a TimberModel if that is what was uploaded.
 
         """
         return self.storage.get_data(cloud_file_name)
@@ -265,117 +260,39 @@ class ProjectManager:
         current_data["priority"] = priority
         self.database.upload_data(current_data, database_path)
 
-    def visualize_project_state_timbers(
+    def visualize_project_state(
         self,
-        timber_assembly: TimberAssembly,
+        model: Model,
         project_name: str,
-    ) -> (int, list[Frame], list[Box], list[Box], list[Box], list[Box]):
+    ) -> tuple[int, list[Frame], list[Element], list[Element], list[Element], list[Element]]:
         """
         Retrieves and visualizes data from the Firebase RealtimeDatabase under the specified project name.
 
         Parameters
         ----------
-        timber_assembly
-            The assembly in which the project is based off of: Used for part visulization.
+        model
+            The model in which the project is based off of: Used for element visualization.
         project_name
-            The name of the project under which the data will be stored.
-
-        Returns
-        -------
-        last_built_index : int
-            The index of the last built part in the project.
-        step_locations : list[Frame]
-            The locations of the building plan steps.
-        built_human : list[Box]
-            The parts that have been built by a human.
-        unbuilt_human : list[Box]
-            The parts that have not been built by a human.
-        built_robot : list[Box]
-            The parts that have been built by a robot.
-        unbuilt_robot : list[Box]
-            The parts that have not been built by a robot.
-
-        """
-        nodes = timber_assembly.graph.__data__["node"]
-        building_plan_data_path = "{}/building_plan/data".format(project_name)
-        current_state_data = self.database.get_data(building_plan_data_path)
-
-        built_human = []
-        unbuilt_human = []
-        built_robot = []
-        unbuilt_robot = []
-        step_locations = []
-
-        # Try to get the value for the last built index, if it doesn't exist make it null
-        # TODO: This is a bit weird, but it will throw an error if I pass the last
-        # TODO: built index to the BuildingPlan constructor
-        if "LastBuiltIndex" in current_state_data:
-            last_built_index = current_state_data["LastBuiltIndex"]
-            current_state_data.pop("LastBuiltIndex")
-        else:
-            last_built_index = None
-        if "PriorityTreeDictionary" in current_state_data:
-            current_state_data.pop("PriorityTreeDictionary")
-
-        if "PriorityTreeDictionary" in current_state_data:
-            current_state_data.pop("PriorityTreeDictionary")
-
-        building_plan = BuildingPlan.__from_data__(current_state_data)
-        for step in building_plan.steps:
-            step_data = step["data"]
-            # Try to get the value for device_id, and if it exists remove it.
-            if "device_id" in step_data:
-                step_data.pop("device_id")
-            step = Step.__from_data__(step["data"])
-            step_locations.append(Frame.__from_data__(step.location))
-            assembly_element_id = step.element_ids[0]
-            # TODO: Tried to write like this, but find_by_key returns a NoneType object
-            """
-            part = timber_assembly.find_by_key(assembly_element_id)
-            """
-            part = nodes[assembly_element_id]["part"]
-            if step.actor == "HUMAN":
-                if step.is_built:
-                    built_human.append(part.blank)
-                else:
-                    unbuilt_human.append(part.blank)
-            else:
-                if step.is_built:
-                    built_robot.append(part.blank)
-                else:
-                    unbuilt_robot.append(part.blank)
-        return last_built_index, step_locations, built_human, unbuilt_human, built_robot, unbuilt_robot
-
-    def visualize_project_state(self, assembly: Assembly, project_name: str):
-        """
-        Retrieves and visualizes data from the Firebase RealtimeDatabase under the specified project name.
-
-        Parameters
-        ----------
-        assembly
-            The assembly in which the project is based off of: Used for part visulization.
-        project_name : str
             The name of the project under which the data is stored.
 
         Returns
         -------
         last_built_index : int
-            The index of the last built part in the project.
+            The index of the last built step in the project.
         step_locations : list[Frame]
             The locations of the building plan steps.
-        built_human : list[Part]
-            The parts that have been built by a human.
-        unbuilt_human : list[Part]
-            The parts that have not been built by a human.
-        built_robot : list[Part]
-            The parts that have been built by a robot.
-        unbuilt_robot : list[Part]
-            The parts that have not been built by a robot.
+        built_human : list[Element]
+            The elements that have been built by a human.
+        unbuilt_human : list[Element]
+            The elements that have not been built by a human.
+        built_robot : list[Element]
+            The elements that have been built by a robot.
+        unbuilt_robot : list[Element]
+            The elements that have not been built by a robot.
 
         """
-        building_plan_data_path = "{}/building_plan/data".format(project_name)
-        current_state_data = self.database.get_data(building_plan_data_path)
-        nodes = assembly.graph.__data__["node"]
+        current_state_data = self.database.get_data("{}/building_plan/data".format(project_name))
+        elements = ModelExtensions().get_elements(model)
 
         built_human = []
         unbuilt_human = []
@@ -383,41 +300,24 @@ class ProjectManager:
         unbuilt_robot = []
         step_locations = []
 
-        # Try to get the value for the last built index, if it doesn't exist make it null
-        # TODO: This is a bit weird, but it will throw an error if I pass the last built index to the BuildingPlan
-        if "LastBuiltIndex" in current_state_data:
-            last_built_index = current_state_data["LastBuiltIndex"]
-            current_state_data.pop("LastBuiltIndex")
-        else:
-            last_built_index = None
-        if "PriorityTreeDictionary" in current_state_data:
-            current_state_data.pop("PriorityTreeDictionary")
+        # The application writes the last built index, so it doesn't exist before the first step is built
+        last_built_index = current_state_data.get("LastBuiltIndex")
 
-        if "PriorityTreeDictionary" in current_state_data:
-            current_state_data.pop("PriorityTreeDictionary")
-
-        building_plan = BuildingPlan.__from_data__(current_state_data)
-        for step in building_plan.steps:
+        for step in current_state_data["steps"]:
             step_data = step["data"]
-            # Try to get the value for device_id, and if it exists remove it.
-            if "device_id" in step_data:
-                step_data.pop("device_id")
-            step = Step.__from_data__(step["data"])
-            step_locations.append(Frame.__from_data__(step.location))
-            assembly_element_id = step.element_ids[0]
-            part = nodes[str(assembly_element_id)]["part"]
+            step_locations.append(Frame.__from_data__(step_data["location"]))
+            element = elements[step_data["element_ids"][0]]
 
-            if step.actor == "HUMAN":
-                # TODO: I am not sure if this works in all scenarios of Part
-                if step.is_built:
-                    built_human.append(part)
+            if step_data["actor"] == "HUMAN":
+                if step_data["is_built"]:
+                    built_human.append(element)
                 else:
-                    unbuilt_human.append(part)
-            elif step.actor == "ROBOT":
-                if step.is_built:
-                    built_robot.append(part)
+                    unbuilt_human.append(element)
+            elif step_data["actor"] == "ROBOT":
+                if step_data["is_built"]:
+                    built_robot.append(element)
                 else:
-                    unbuilt_robot.append(part)
+                    unbuilt_robot.append(element)
             else:
-                raise Exception("Part actor is Unknown!")
+                raise Exception("Step actor is Unknown!")
         return last_built_index, step_locations, built_human, unbuilt_human, built_robot, unbuilt_robot

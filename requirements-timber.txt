@@ -1,1 +1,1 @@
-compas_timber ~=0.7.0
+compas_timber >=3,<4
